@@ -60,7 +60,7 @@
 sh install.sh
 ```
 
-脚本需要以 root 身份运行。它会检查 Lua 运行时、安装网页播放器与 CGI、准备本地依赖，并重启 rpcd/uhttpd。已有的 `/etc/config/iptvweb` 会被保留。
+脚本需要以 root 身份运行。它会检查 Lua 运行时、安装网页播放器与 CGI、准备本地依赖，更新 `/usr/bin/iptv_relay.py` 与 `iptv-relay` 服务，并重启 rpcd/uhttpd/4023 中继。已有的 `/etc/config/iptvweb` 会被保留。
 
 安装完成后访问：
 
