@@ -29,8 +29,8 @@ mkdir -p /etc/uci-defaults /usr/bin /www/iptv /www/cgi-bin /etc/init.d \
   /usr/share/luci/menu.d /usr/share/rpcd/acl.d \
   /www/luci-static/resources/view /www/luci-static/resources/iptvweb /www/luci-static/resources/iptvweb/audio-worklet
 
-# RC2.5 catch-up Scale support lives in the existing 4023 relay. Install the
-# repository version and its procd init script together so the service is upgraded atomically.
+# The 4023 relay provides the single-session RTSP live/catch-up transport.
+# Install the repository version and its procd init script together.
 [ -s "$BASE/iptv_relay.py" ] || { echo "ERROR: iptv_relay.py not found in repository root" >&2; exit 1; }
 cp -f "$BASE/iptv_relay.py" /usr/bin/iptv_relay.py
 chmod 0755 /usr/bin/iptv_relay.py
@@ -145,7 +145,7 @@ echo "Installed 0.2.2-rc2.5."
 echo "LuCI: Services -> IPTV Web"
 echo "Player: http://192.168.1.1/iptv/"
 echo
-echo "RC2.5: catch-up supports server-side 1x/2x using RTSP PLAY Scale; unsupported Scale falls back to 1x."
+echo "RC2.5: catch-up uses RTSP playseek with a single relay session; the player supports time-shift seeking."
 echo "      The installer updates /usr/bin/iptv_relay.py and restarts the existing 4023 relay service."
 echo "      Live multicast on port 4022, Safari audio decoding and fullscreen behavior are unchanged."
 echo "      Catch-up uses a single cancellable relay stream and is enabled only when a unicast RTSP address is available; live playback continues to use multicast. mpegts.js 1.8.2 and mpg123-decoder 1.0.3 are installed locally."
