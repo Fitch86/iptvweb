@@ -121,7 +121,7 @@ class Handler(BaseHTTPRequestHandler):
         self.handle_proxy()
 
     def handle_proxy(self):
-        if not core.client_is_lan_address(self.client_address[0]):
+        if not client_is_lan_address(self.client_address[0]):
             self.send_simple(403, "LAN clients only")
             return
 
@@ -162,7 +162,7 @@ class Handler(BaseHTTPRequestHandler):
             headers = {"User-Agent": user_agent, "Accept": "*/*"}
             range_value = self.headers.get("Range", "")
             if range_value and len(range_value) < 256 and core.re.match(
-                r"^bytes=\\d*-\\d*(,\\d*-\\d*)*$", range_value
+                r"^bytes=\d*-\d*(,\d*-\d*)*$", range_value
             ):
                 headers["Range"] = range_value
             request = Request(target, headers=headers, method=self.command)
@@ -179,7 +179,7 @@ class Handler(BaseHTTPRequestHandler):
             extra = {}
             for name in ("Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag"):
                 value = response.headers.get(name)
-                if value and "\\r" not in value and "\\n" not in value:
+                if value and "\r" not in value and "\n" not in value:
                     extra[name] = value
 
             final_url = response.geturl()
