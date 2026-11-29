@@ -1,42 +1,81 @@
 # IPTVWeb 0.3.0 HTTP(S) Proxy
 
-The 0.3.0 branch adds a standalone CGI proxy. It does not change the RC2.4 player,
-multicast/unicast playback paths, or the RTSP relay.
+The 0.3.0 branch provides a persistent LAN HTTP proxy service on port 3001 by
+default. The existing CGI endpoint remains available for compatibility. This
+work does not modify the RC2.5 player in `main` or the existing RTSP relay.
 
-## Endpoint
+## Persistent service
 
-`/cgi-bin/iptvweb-proxy?url=<URL-encoded-http-or-https-URL>`
+Default configuration in `/etc/config/iptvweb`:
 
-Examples (replace the host and upstream URL):
+```uci
+config proxy 'proxy'
+    option enabled '1'
+    option listen_addr '0.0.0.0'
+    option port '3001'
+    option max_connections '2'
+```
 
-- M3U subscription:
-  `http://192.168.1.1/cgi-bin/iptvweb-proxy?url=https%3A%2F%2Fexample.org%2Fiptv.m3u`
-- MPEG-TS:
-  `http://192.168.1.1/cgi-bin/iptvweb-proxy?url=http%3A%2F%2Fmedia.example.org%2Flive.ts`
-- HLS:
-  `http://192.168.1.1/cgi-bin/iptvweb-proxy?url=https%3A%2F%2Fmedia.example.org%2Fmaster.m3u8`
+The service is managed by procd and starts at boot. After changing settings,
+restart it with:
 
-M3U media URLs are rewritten through this endpoint. HLS playlists additionally
-rewrite relative/absolute child playlists, segments, initialization maps and
-key URI attributes. The proxy streams non-playlist bodies in chunks and forwards
-a valid browser Range header. An optional `ua` query parameter sets the upstream
-User-Agent (maximum 256 characters).
+```sh
+uci set iptvweb.proxy.port='3001'
+uci commit iptvweb
+/etc/init.d/iptvweb-proxy restart
+```
 
-## Initial security boundary
+Set `enabled` to `0` to disable the service. The listen address and port can
+be changed; the connection limit is clamped to 1–8 and defaults to two active
+upstream streams.
 
-- The CGI accepts requests only from private/loopback client addresses.
+Endpoints:
+
+- `http://192.168.1.1:3001/health` — service health
+- `http://192.168.1.1:3001/proxy?url=<URL-encoded-http-or-https-URL>` — proxy
+
+Use `localhost` only from a process running on the router itself. From an iPad,
+PC, or other LAN client, use the router's LAN address, such as
+`192.168.1.1:3001`.
+
+Example HLS URL supplied for the initial integration test:
+
+```sh
+curl 'http://192.168.1.1:3001/proxy?url=http%3A%2F%2F124.165.251.82%3A85%2Ftsfile%2Flive%2F0012_1.m3u8%3Fkey%3Dtxiptv%26playlive%3D1%26authid%3D0'
+```
+
+The returned playlist's segment, child-playlist, map and key URI references
+are rewritten to `/proxy?url=...` on the same origin and port 3001. Therefore
+subsequent HLS requests remain on port 3001 as well. The service streams media
+bodies in chunks and forwards valid browser Range requests.
+
+## Compatibility CGI endpoint
+
+The original endpoint is retained:
+
+```
+/cgi-bin/iptvweb-proxy?url=<URL-encoded-http-or-https-URL>
+```
+
+Its existing playlist rewriting continues to use the CGI path. New clients
+should use the persistent service endpoint.
+
+## Security boundary
+
+- Requests are accepted only from private or loopback client addresses.
 - Upstream schemes are restricted to HTTP and HTTPS.
 - URL credentials, localhost names, private, loopback, link-local, multicast,
   reserved and unspecified destination addresses are rejected.
 - DNS answers are validated and the selected public IP is pinned for the
   outbound connection; redirects are revalidated and pinned independently.
 - System TLS certificate and hostname verification remain enabled.
-- Environment proxy settings are ignored; no user-supplied Cookie, Host or
-  proxy-auth headers are forwarded.
+- Environment proxy settings are ignored; user-supplied Cookie, Host and
+  proxy-auth headers are not forwarded.
+- At most two upstream proxy streams run concurrently by default.
 
 This intentionally blocks private/LAN upstreams, including some ISP IPTV
-endpoints. A narrowly scoped allowlist can be designed later if private upstream
-support is required; do not disable destination validation globally.
+endpoints. A narrowly scoped allowlist can be designed later if private
+upstream support is required; do not disable destination validation globally.
 
 ## Runtime dependencies
 
@@ -45,18 +84,20 @@ The system CA bundle must be installed for HTTPS validation.
 
 ## Manual smoke tests
 
-Run from a LAN client after installing the package:
+After installing the package on the router:
 
-1. Fetch a public M3U and verify that its media URLs point back to
-   `/cgi-bin/iptvweb-proxy?url=...`.
-2. Fetch a public MPEG-TS URL and verify continuous bytes; repeat with a Range
-   request and check the upstream 206/Content-Range response.
-3. Fetch an HLS master/media playlist and verify that child playlist, segment,
-   map and key URIs all point back to the proxy.
-4. Try an HTTP redirect to a public host, then to a private IP; the latter must
-   be rejected.
-5. Try loopback/private destinations and a non-LAN client; both must be denied.
-6. Stop the client during a TS stream and confirm the upstream connection closes.
+1. Check `curl http://192.168.1.1:3001/health`.
+2. Fetch the example HLS URL above. Confirm the playlist contains only
+   `/proxy?url=...` references and no `/cgi-bin/iptvweb-proxy` references.
+3. Request one returned TS segment through port 3001 and confirm continuous
+   bytes; repeat with a Range request and check the upstream 206/Content-Range.
+4. Test an HTTP redirect to a public host, then to a private IP; the latter
+   must be rejected.
+5. Try loopback/private upstream destinations and a non-LAN client; both must
+   be denied.
+6. Open two streams, then a third; the third should receive HTTP 503 until a
+   slot becomes free.
+7. Stop a client during a TS stream and confirm its upstream connection closes.
 
 These are test instructions, not claims that the package has already been
 built or exercised on an MT6000. Router installation and live-stream validation
