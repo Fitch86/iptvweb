@@ -24,7 +24,7 @@ ACTIVE = threading.BoundedSemaphore(MAX_ACTIVE)
 MAX_PLAYLIST = core.MAX_PLAYLIST
 CHUNK = core.CHUNK
 DEFAULT_UA = "AptvPlayer/1.4.10"
-CORS_METHODS = "GET, HEAD, POST, OPTIONS"
+CORS_METHODS = "GET, HEAD, OPTIONS"
 CORS_HEADERS = "Content-Type, Range, Origin, Accept, Authorization"
 
 
