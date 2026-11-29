@@ -46,6 +46,18 @@ if [ -s /tmp/iptvweb-epg-url.upgrade ]; then
 	fi
 	rm -f /tmp/iptvweb-epg-url.upgrade
 fi
+
+# Preserve existing user configuration while adding proxy defaults on upgrade.
+if command -v uci >/dev/null 2>&1; then
+	uci -q get iptvweb.proxy >/dev/null 2>&1 || uci set iptvweb.proxy='proxy'
+	uci -q get iptvweb.proxy.enabled >/dev/null 2>&1 || uci set iptvweb.proxy.enabled='1'
+	uci -q get iptvweb.proxy.listen_addr >/dev/null 2>&1 || uci set iptvweb.proxy.listen_addr='0.0.0.0'
+	uci -q get iptvweb.proxy.port >/dev/null 2>&1 || uci set iptvweb.proxy.port='3001'
+	uci -q get iptvweb.proxy.max_connections >/dev/null 2>&1 || uci set iptvweb.proxy.max_connections='2'
+	uci -q commit iptvweb
+	/etc/init.d/iptvweb-proxy enable 2>/dev/null || true
+	/etc/init.d/iptvweb-proxy restart 2>/dev/null || true
+fi
 exit 0
 endef
 define Package/luci-app-iptvweb/description
