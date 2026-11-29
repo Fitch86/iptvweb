@@ -1,0 +1,247 @@
+#!/usr/bin/python3
+# IPTVWeb 0.3.0 persistent HTTP(S) proxy service.
+# Reuses the validated upstream transport and playlist rewriter from the CGI endpoint.
+import importlib.machinery
+import importlib.util
+import json
+import os
+import signal
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+from urllib.request import Request, ProxyHandler, build_opener
+
+CORE_PATH = "/www/cgi-bin/iptvweb-proxy"
+loader = importlib.machinery.SourceFileLoader("iptvweb_proxy_core", CORE_PATH)
+spec = importlib.util.spec_from_loader(loader.name, loader)
+core = importlib.util.module_from_spec(spec)
+loader.exec_module(core)
+core.ENDPOINT = "/proxy"
+
+MAX_ACTIVE = 2
+ACTIVE = threading.BoundedSemaphore(MAX_ACTIVE)
+MAX_PLAYLIST = core.MAX_PLAYLIST
+CHUNK = core.CHUNK
+
+
+def uci_value(option, default):
+    try:
+        result = subprocess.run(
+            ["/sbin/uci", "-q", "get", "iptvweb.proxy." + option],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, timeout=2, check=False,
+        )
+        value = result.stdout.strip()
+        return value if result.returncode == 0 and value else default
+    except Exception:
+        return default
+
+
+def load_config():
+    address = uci_value("listen_addr", "0.0.0.0")
+    try:
+        import ipaddress
+        ipaddress.ip_address(address)
+    except ValueError:
+        address = "0.0.0.0"
+    try:
+        port = int(uci_value("port", "3001"))
+    except ValueError:
+        port = 3001
+    if not 1 <= port <= 65535:
+        port = 3001
+    try:
+        limit = int(uci_value("max_connections", "2"))
+    except ValueError:
+        limit = 2
+    limit = max(1, min(limit, 8))
+    return address, port, limit
+
+
+class ProxyHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version = "IPTVWebProxy/0.3.0"
+    sys_version = ""
+
+    def log_message(self, fmt, *args):
+        # Keep continuous TS playback from flooding the system log.
+        return
+
+    def send_simple(self, status, message, content_type="text/plain; charset=utf-8"):
+        body = (message + "\n").encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def end_headers(self):
+        self.send_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Range, Accept")
+        self.send_header("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges")
+        super().end_headers()
+
+    def do_OPTIONS(self):
+        if not core.client_is_lan_address(self.client_address[0]):
+            self.send_simple(403, "LAN clients only")
+            return
+        self.send_response(204)
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
+    def do_GET(self):
+        self.handle_proxy()
+
+    def do_HEAD(self):
+        self.handle_proxy()
+
+    def handle_proxy(self):
+        if not core.client_is_lan_address(self.client_address[0]):
+            self.send_simple(403, "LAN clients only")
+            return
+
+        parsed = urlsplit(self.path)
+        if parsed.path == "/health":
+            payload = json.dumps({
+                "status": "ok",
+                "service": "iptvweb-proxy",
+                "port": self.server.server_port,
+                "max_connections": MAX_ACTIVE,
+            })
+            self.send_simple(200, payload, "application/json; charset=utf-8")
+            return
+        if parsed.path != "/proxy":
+            self.send_simple(404, "Use /proxy?url=... or /health")
+            return
+
+        params = parse_qs(parsed.query, keep_blank_values=True)
+        target = params.get("url", [""])[0]
+        try:
+            core.validate_url(target)
+        except ValueError as exc:
+            self.send_simple(400, str(exc))
+            return
+
+        user_agent = params.get("ua", ["IPTVWeb-Proxy/0.3.0"])[0]
+        if len(user_agent) > 256 or any(ord(c) < 32 or ord(c) == 127 for c in user_agent):
+            self.send_simple(400, "Invalid User-Agent")
+            return
+
+        if not ACTIVE.acquire(blocking=False):
+            self.send_simple(503, "Proxy concurrency limit reached")
+            return
+
+        response = None
+        try:
+            headers = {"User-Agent": user_agent, "Accept": "*/*"}
+            range_value = self.headers.get("Range", "")
+            if range_value and len(range_value) < 256 and core.re.match(
+                r"^bytes=\\d*-\\d*(,\\d*-\\d*)*$", range_value
+            ):
+                headers["Range"] = range_value
+            request = Request(target, headers=headers, method=self.command)
+            context = core.ssl.create_default_context()
+            opener = build_opener(
+                ProxyHandler({}), core.SafeRedirect(),
+                core.PinnedHTTPSHandler(context=context), core.PinnedHTTPHandler()
+            )
+            response = opener.open(request, timeout=core.TIMEOUT)
+            code = getattr(response, "status", response.getcode())
+            content_type = response.headers.get(
+                "Content-Type", "application/octet-stream"
+            ).split(";", 1)[0].strip()
+            extra = {}
+            for name in ("Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag"):
+                value = response.headers.get(name)
+                if value and "\\r" not in value and "\\n" not in value:
+                    extra[name] = value
+
+            final_url = response.geturl()
+            core.validate_url(final_url)
+            path = urlsplit(final_url).path.lower()
+            is_hls = path.endswith(".m3u8") or "mpegurl" in content_type.lower()
+            is_m3u = path.endswith(".m3u") or (
+                "mpegurl" in content_type.lower() and not is_hls
+            )
+            if is_hls or is_m3u:
+                data = response.read(MAX_PLAYLIST + 1)
+                if len(data) > MAX_PLAYLIST:
+                    self.send_simple(502, "Playlist exceeds 2 MiB limit")
+                    return
+                rewritten = core.rewrite_playlist(data, final_url, is_hls)
+                self.send_response(code)
+                self.send_header(
+                    "Content-Type",
+                    "application/vnd.apple.mpegurl" if is_hls else "audio/x-mpegurl"
+                )
+                self.send_header("Content-Length", str(len(rewritten)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(rewritten)
+                return
+
+            self.send_response(code)
+            self.send_header("Content-Type", content_type or "application/octet-stream")
+            for name, value in extra.items():
+                self.send_header(name, value)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            while True:
+                chunk = response.read(CHUNK)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as exc:
+            # Do not attempt a second response after streaming headers have started.
+            if not self.wfile.closed:
+                try:
+                    self.send_simple(502, "Upstream request failed: " + str(exc)[:200])
+                except Exception:
+                    pass
+        finally:
+            if response is not None:
+                response.close()
+            ACTIVE.release()
+
+
+def main():
+    global ACTIVE, MAX_ACTIVE
+    address, port, limit = load_config()
+    MAX_ACTIVE = limit
+    ACTIVE = threading.BoundedSemaphore(limit)
+    server = ProxyHTTPServer((address, port), Handler)
+    print("iptvweb-proxy listening on %s:%d (max connections %d)" % (
+        address, port, limit
+    ), flush=True)
+    def stop(_signum, _frame):
+        threading.Thread(target=server.shutdown, daemon=True).start()
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    server.serve_forever(poll_interval=0.5)
+    server.server_close()
+
+
+if __name__ == "__main__":
+    main()
