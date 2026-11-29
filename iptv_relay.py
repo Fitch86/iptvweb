@@ -148,8 +148,8 @@ def _read_resp(s):
             body += d; need -= len(d)
     return text, body
 
-def pump(s, sess, final_url, write, stop_ev, log=lambda *a: None, idle_timeout=25, reqid="-", scale=None, on_ready=None):
-    """SETUP(交错0-1) -> PLAY[optional Scale] -> TS转发；on_ready接收服务端实际倍率。"""
+def pump(s, sess, final_url, write, stop_ev, log=lambda *a: None, idle_timeout=25, reqid="-"):
+    """SETUP(交错0-1) -> PLAY -> 剥RTP头 -> TS转发。"""
     global CSEQ
     log("[%s] SETUP begin target=%s session_present=%s" %
         (reqid, _safe_rtsp_target(final_url), "yes" if sess else "no"))
@@ -163,51 +163,14 @@ def pump(s, sess, final_url, write, stop_ev, log=lambda *a: None, idle_timeout=2
     tr = re.search(r"interleaved=(\d+)-(\d+)", t)
     if tr: ch = int(tr.group(1))
     log("[%s] SETUP complete interleaved_channel=%d" % (reqid, ch))
-    requested_scale = 2.0 if scale is not None and abs(float(scale) - 2.0) < 0.001 else None
-
-    def send_play(with_scale):
-        global CSEQ
-        CSEQ += 1
-        headers = f"Session: {sess}\r\n"
-        if with_scale:
-            headers += "Scale: 2.0\r\n"
-        s.sendall((f"PLAY {final_url} RTSP/1.0\r\nCSeq: {CSEQ}\r\nUser-Agent: {UA}\r\n"
-                   f"{headers}\r\n").encode())
-        return _read_resp_diag(s, reqid, "PLAY_SCALE" if with_scale else "PLAY", log)[0]
-
-    log("[%s] PLAY begin target=%s requested_scale=%s" %
-        (reqid, _safe_rtsp_target(final_url), requested_scale if requested_scale else "1.0"))
-    t = send_play(requested_scale is not None)
-    status = t.splitlines()[0] if t else "<empty>"
-    effective_scale = 1.0
-    if requested_scale is not None:
-        if status.startswith("RTSP/1.0 2"):
-            match = re.search(r"^Scale:\s*([0-9.]+)\s*$", t, re.I | re.M)
-            try:
-                echoed_scale = float(match.group(1)) if match else None
-            except ValueError:
-                echoed_scale = None
-            if echoed_scale is not None and abs(echoed_scale - requested_scale) < 0.001:
-                effective_scale = requested_scale
-                log("[%s] PLAY_SCALE accepted requested=2.0 echoed=%.3f" % (reqid, echoed_scale))
-            else:
-                log("[%s] PLAY_SCALE not confirmed; response_scale=%s; continue as 1.0x" %
-                    (reqid, echoed_scale if echoed_scale is not None else "missing"))
-        else:
-            log("[%s] PLAY_SCALE rejected status=%s; retry PLAY without Scale" % (reqid, status))
-            t = send_play(False)
-            status = t.splitlines()[0] if t else "<empty>"
-            if not status.startswith("RTSP/1.0 2"):
-                raise RuntimeError("PLAY及1x回退均失败: " + status)
-            effective_scale = 1.0
-            log("[%s] PLAY fallback accepted at 1.0x" % reqid)
-    elif not status.startswith("RTSP/1.0 2"):
-        raise RuntimeError("PLAY失败: " + status)
-
-    if on_ready:
-        on_ready(effective_scale)
-    log("[%s] PLAY accepted effective_scale=%.1f (channel=%d); waiting for RTP data" %
-        (reqid, effective_scale, ch))
+    log("[%s] PLAY begin target=%s" % (reqid, _safe_rtsp_target(final_url)))
+    CSEQ += 1
+    s.sendall((f"PLAY {final_url} RTSP/1.0\r\nCSeq: {CSEQ}\r\nUser-Agent: {UA}\r\n"
+               f"Session: {sess}\r\n\r\n").encode())
+    t, _ = _read_resp_diag(s, reqid, "PLAY", log)
+    if not t.startswith("RTSP/1.0 2"):
+        raise RuntimeError("PLAY失败: " + (t.splitlines()[0] if t else "<empty>"))
+    log("[%s] PLAY accepted (channel=%d); waiting for RTP data" % (reqid, ch))
     carry = b""; total = 0; last = time.time()
     media_started = last; last_report = last
     recv_bytes = 0; interleaved_frames = 0
@@ -304,7 +267,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "*")
-        self.send_header("Access-Control-Expose-Headers", "X-IPTV-Scale")
         self.send_header("Access-Control-Max-Age", "86400")
 
     def do_OPTIONS(self):
@@ -328,22 +290,16 @@ class Handler(BaseHTTPRequestHandler):
         seek = (q.get("seek") or [None])[0]
         if not url.startswith("rtsp://"):
             self.send_error(400, "need url"); return
-        scale_arg = (q.get("scale") or ["1"])[0]
-        if scale_arg not in ("1", "1.0", "2", "2.0"):
-            self.send_error(400, "scale must be 1 or 2")
-            return
-        requested_scale = 2.0 if seek and scale_arg in ("2", "2.0") else None
         reqid = _new_request_id()
         log = lambda *a: print(*a, flush=True)
-        log("[%s] HTTP_GET begin seek_present=%s scale=%s target=%s" %
-            (reqid, "yes" if seek else "no",
-             "2.0" if requested_scale else "1.0", _safe_rtsp_target(url)))
+        log("[%s] HTTP_GET begin seek_present=%s target=%s" %
+            (reqid, "yes" if seek else "no", _safe_rtsp_target(url)))
         phase = "RTSP_CONNECT"
         stop = threading.Event()
         headers_sent = False
         s = None
 
-        def begin_response(effective_scale):
+        def begin_response():
             nonlocal headers_sent
             if headers_sent:
                 return
@@ -352,23 +308,21 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "video/mp2t")
             self.send_header("Cache-Control", "no-cache")
             self.send_header("Connection", "close")
-            self.send_header("X-IPTV-Scale", "%.1f" % effective_scale)
             self.end_headers()
             self.wfile.flush()
             headers_sent = True
-            log("[%s] HTTP_RESPONSE sent effective_scale=%.1f" % (reqid, effective_scale))
+            log("[%s] HTTP_RESPONSE sent" % reqid)
 
         def write_raw(b):
             if not headers_sent:
-                begin_response(1.0)
+                begin_response()
             self.wfile.write(b)
             self.wfile.flush()
 
         try:
             s, sess, final = rtsp_connect(url, seek, log=log, reqid=reqid)
             phase = "PUMP_SETUP_PLAY_MEDIA"
-            pump(s, sess, final, write_raw, stop, log=log, reqid=reqid,
-                 scale=requested_scale, on_ready=begin_response)
+            pump(s, sess, final, write_raw, stop, log=log, reqid=reqid)
             log("[%s] HTTP_GET complete" % reqid)
         except (BrokenPipeError, ConnectionResetError) as e:
             log("[%s] HTTP_CLIENT_DISCONNECTED phase=%s error=%s" % (reqid, phase, e))
