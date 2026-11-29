@@ -108,7 +108,7 @@ video{display:block;width:100%;height:auto;aspect-ratio:16/9;background:#000;fle
   <main>
     <div class="player" id="playerContainer"><video id="video" controls playsinline preload="none" webkit-playsinline></video><button id="playerFullscreenBtn" class="player-fullscreen-btn" type="button" aria-label="播放器全屏" title="全屏"><svg class="icon-enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3M21 16v3a2 2 0 0 1-2 2h-3"/></svg><svg class="icon-exit" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v5H3M16 3v5h5M3 16h5v5M21 16h-5v5"/></svg></button></div>
     <div id="catchupSeekbar" class="catchup-seekbar" hidden>
-      <div class="seek-head"><strong>回看时移</strong><span id="catchupSeekLabel">--:--:--</span><span id="catchupSeekState" style="margin-left:auto">拖动后松开跳转</span><button id="catchupRateBtn" type="button" hidden style="padding:5px 9px;font-size:12px;background:#3a3a3a">1×</button></div>
+      <div class="seek-head"><strong>回看时移</strong><span id="catchupSeekLabel">--:--:--</span><span id="catchupSeekState" style="margin-left:auto">拖动后松开跳转</span></div>
       <input id="catchupSeekRange" type="range" min="0" max="1" step="1" value="0" aria-label="回看时移进度">
       <div class="seek-foot"><span id="catchupSeekStart">--:--:--</span><span id="catchupSeekEnd">--:--:--</span></div>
     </div>
@@ -135,7 +135,7 @@ const REV='RC2.5';
 const state={
   items:[], groups:[], active:'', current:null, player:null, seq:0, unicastMap:[], sourceKind:'multicast', liveFallbackTried:false,
   epgById:Object.create(null), epgBySource:{multicast:Object.create(null),unicast:Object.create(null)}, epgLoaded:false, epgLoadedBySource:{multicast:false,unicast:false}, epgUpdatedAt:0, epgTimer:0, epgStats:null, selectedEpg:null, epgDate:'', epgLocatePending:true,
-  catchup:{active:false,startMs:0,originStartMs:0,endMs:0,timer:0,retry:0,bytes:0,startedAt:0,rtsp:'',seeking:false,dragging:false,rate:1}, diagEnabled:true, diagConsoleHooked:false, diagLastSurfaceToggleAt:0,
+  catchup:{active:false,startMs:0,originStartMs:0,endMs:0,timer:0,retry:0,bytes:0,startedAt:0,rtsp:'',seeking:false,dragging:false}, diagEnabled:true, diagConsoleHooked:false, diagLastSurfaceToggleAt:0,
   safariCatchupContextStateHandler:null, safariCatchupDiagFirstDecode:false, safariCatchupDiagFirstSchedule:false, safariCatchupNoPtsLogged:false,
   playStarted:0, firstFrameAt:0, firstPlayingAt:0, last:{t:0,wall:0}, stats:{},
   log:[], waitingStart:0, stallStart:0, waitingCount:0, stallCount:0,
@@ -596,7 +596,7 @@ function startSafariCatchupAudio(seq) {
     state.safariCatchupAudioScheduleCursor = 0;
     state.safariCatchupAudioClockAnchor = null;
     state.safariCatchupAutoPausePending = false;
-    state.safariCatchupAudioRate = Number(state.catchup.rate || 1);
+
     state.safariCatchupVideoPtsBase = null;
     state.safariCatchupAudioLastLog = 0;
     state.safariCatchupAudioPesCount = 0;
@@ -651,7 +651,7 @@ function startSafariCatchupAudio(seq) {
           log('SAFARI_CATCHUP_CLOCK reanchor-after-auto-pause media=' +
             state.safariCatchupAudioClockAnchor.mediaTime.toFixed(3) +
             ' ctx=' + state.safariCatchupAudioClockAnchor.contextTime.toFixed(3) +
-            ' rate=' + Number(state.safariCatchupAudioRate || 1).toFixed(2) +
+            ' rate=' + 1.00 +
             ' clearedSources=' + sources.length);
         }
         flushSafariCatchupAudio(seq);
@@ -771,7 +771,7 @@ function flushSafariCatchupAudio(seq){
     if (delta < -0.25) {
       state.safariCatchupAudioStalePes = (state.safariCatchupAudioStalePes || 0) + 1;
       const staleCount=state.safariCatchupAudioStalePes;
-      if(staleCount<=3||staleCount%10===0)log('SAFARI_CATCHUP_STALE_PES count='+staleCount+' pid='+item.pid+' pts90k='+Math.round(item.pts)+' videoBase90k='+Math.round(state.safariCatchupVideoPtsBase)+' mediaPts='+(mediaPts/90000).toFixed(3)+' videoTime='+Number(video.currentTime||0).toFixed(3)+' audioClock='+Number(referenceMediaTime).toFixed(3)+' delta='+delta.toFixed(3)+' rate='+Number(state.safariCatchupAudioRate||1).toFixed(2)+' pesQueue='+queue.length+' pcmQueue='+((state.safariCatchupPcmQueue||[]).length));
+      if(staleCount<=3||staleCount%10===0)log('SAFARI_CATCHUP_STALE_PES count='+staleCount+' pid='+item.pid+' pts90k='+Math.round(item.pts)+' videoBase90k='+Math.round(state.safariCatchupVideoPtsBase)+' mediaPts='+(mediaPts/90000).toFixed(3)+' videoTime='+Number(video.currentTime||0).toFixed(3)+' audioClock='+Number(referenceMediaTime).toFixed(3)+' delta='+delta.toFixed(3)+' rate='+1.00+' pesQueue='+queue.length+' pcmQueue='+((state.safariCatchupPcmQueue||[]).length));
       continue;
     }
     let result;
@@ -820,7 +820,7 @@ function flushSafariCatchupAudio(seq){
 function safariCatchupAudioClockMediaTime(ctx) {
   const anchor = state.safariCatchupAudioClockAnchor;
   if (!anchor || !ctx) return null;
-  const rate = Math.max(0.5, Number(state.safariCatchupAudioRate || 1));
+  const rate = 1;
   return anchor.mediaTime + (ctx.currentTime - anchor.contextTime) * rate;
 }
 function flushSafariCatchupPcm(seq) {
@@ -830,7 +830,7 @@ function flushSafariCatchupPcm(seq) {
   if (!video || video.paused || video.readyState < 2) return;
   logSafariCatchupHealth(seq);
   const queue = state.safariCatchupPcmQueue || [];
-  const playbackRate = Math.max(0.5, Number(state.safariCatchupAudioRate || 1));
+  const playbackRate = 1;
   if (!state.safariCatchupAudioClockAnchor) {
     state.safariCatchupAudioClockAnchor = {
       mediaTime: Number(video.currentTime || 0),
@@ -1698,7 +1698,7 @@ function makeRelayFetchLoader(options){
    armTimeout();
    fetch(dataSource.url,{cache:'no-store',signal:this._controller.signal}).then(async response=>{
     if(this._timer)clearTimeout(this._timer);this._timer=0;
-    log('RELAY_FETCH response'+tag+' status='+response.status+' ok='+response.ok+' type='+response.headers.get('content-type')+' scale='+(response.headers.get('X-IPTV-Scale')||'na')+' redirected='+response.redirected);if(options&&options.onResponse){try{options.onResponse(response.headers);}catch(e){log('RELAY_FETCH onResponse callback error '+(e&&e.message||e));}}
+    log('RELAY_FETCH response'+tag+' status='+response.status+' ok='+response.ok+' type='+response.headers.get('content-type')+' redirected='+response.redirected);
     if(!response.ok)throw new Error('HTTP '+response.status);if(!response.body)throw new Error('ReadableStream unavailable');
     this._status=2;this._reader=response.body.getReader();let pos=0,chunks=0;armTimeout();
     while(!this._closed){const item=await this._reader.read();if(item.done){log('RELAY_FETCH reader.done'+tag+' bytes='+this._bytes+' chunks='+chunks);break;}armTimeout();if(!item.value||!item.value.byteLength)continue;
@@ -1714,7 +1714,7 @@ function makeRelayFetchLoader(options){
   isWorking(){return this._status===1||this._status===2;}get status(){return this._status;}get needStashBuffer(){return false;}
  };
 }
-function relayStreamUrl(rtsp,seek,scale){const u=new URL(location.protocol+'//'+location.hostname+':4023/stream');u.searchParams.set('url',rtsp);if(seek)u.searchParams.set('seek',seek);if(seek&&Number(scale)===2)u.searchParams.set('scale','2');return u.href;}
+function relayStreamUrl(rtsp,seek){const u=new URL(location.protocol+'//'+location.hostname+':4023/stream');u.searchParams.set('url',rtsp);if(seek)u.searchParams.set('seek',seek);return u.href;}
 function normalizeChannelKey(value){return String(value||'').toLowerCase().replace(/(超高清|高清|标清|4k|uhd|hd)/g,'').replace(/[\s_\-+（）()]/g,'');}
 function resolveUnicast(ch){
  if(!ch)return '';if(/^rtsp:\/\//i.test(ch.url||''))return ch.url;
@@ -1739,38 +1739,11 @@ function bjCompactSecond(ms){
   p.forEach(x=>v[x.type]=x.value);
   return v.year+v.month+v.day+v.hour+v.minute+v.second;
 }
-function setCatchupRate(rate){
-  if(!state.catchup.active||state.catchup.seeking)return;
-  const next=Number(rate)===2?2:1;
-  if(next===Number(state.catchup.rate||1))return;
-  const ch=state.current,video=$('video');
-  if(!ch||!ch.rtsp)return;
-  const endMs=state.catchup.endMs;
-  const currentMs=state.catchup.startMs+Math.max(0,Number(video.currentTime)||0)*1000;
-  const targetStartMs=Math.min(endMs-1000,Math.max(state.catchup.originStartMs,Math.floor(currentMs/1000)*1000));
-  if(targetStartMs>=endMs)return;
-  const seek=bjCompactSecond(targetStartMs)+'-'+bjCompactSecond(endMs);
-  const seq=++state.seq;
-  state.catchup.rate=next;
-  state.catchup.seeking=true;
-  state.catchup.dragging=false;
-  stopCatchupTicker();
-  log('CATCHUP_RATE switch requested='+next+'x restartAt='+catchupDateTime(targetStartMs)+' end='+catchupDateTime(endMs)+' seq='+seq);
-  updateCatchupSeekbar(Math.floor((targetStartMs-state.catchup.originStartMs)/1000));
-  startCatchupAttempt(ch,targetStartMs,endMs,seek,seq,0);
-}
-function updateCatchupRateButton(){
-  const button=$('catchupRateBtn');
-  if(!button)return;
-  const visible=!!state.catchup.active;
-  button.hidden=!visible;
-  if(visible){button.textContent=Number(state.catchup.rate||1)===2?'2×':'1×';button.setAttribute('aria-pressed',Number(state.catchup.rate||1)===2?'true':'false');}
-}
 function updateCatchupSeekbar(previewOffset){
   const wrap=$('catchupSeekbar'),range=$('catchupSeekRange');
   if(!wrap||!range)return;
-  if(!state.catchup.active){wrap.hidden=true;updateCatchupRateButton();return;}
-  wrap.hidden=false;updateCatchupRateButton();
+  if(!state.catchup.active){wrap.hidden=true;return;}
+  wrap.hidden=false;
   const total=Math.max(1,Math.floor((state.catchup.endMs-state.catchup.originStartMs)/1000));
   const video=$('video');
   const actual=Math.max(0,Math.floor((state.catchup.startMs-state.catchup.originStartMs)/1000+(Number(video.currentTime)||0)));
@@ -1811,8 +1784,7 @@ function seekCatchupToOffset(offset){
 function finishCatchup(message){if(!state.catchup.active)return;state.catchup.active=false;state.catchup.seeking=false;state.catchup.dragging=false;stopCatchupTicker();stopPlayer();updateCatchupSeekbar();setStatus(message);updateCatchupToolbar();}
 function startCatchupAttempt(ch,startMs,endMs,seek,seq,retry){
  if(seq!==state.seq)return;stopCatchupTicker();stopPlayer(true);state.playIssuedAt=0;state.userPaused=false;state.catchup.active=true;state.catchup.startMs=startMs;if(!state.catchup.originStartMs)state.catchup.originStartMs=startMs;state.catchup.endMs=endMs;state.catchup.retry=retry;state.catchup.bytes=0;state.catchup.startedAt=Date.now();state.sourceKind='catchup';setStatus('正在连接回看 · '+ch.name);updateCatchupToolbar();const clock=$('catchupClock');if(clock)clock.textContent='正在连接回看…';
- const requestedRate=Number(state.catchup.rate||1)===2?2:1;
-  const url=relayStreamUrl(ch.rtsp,seek,requestedRate);let settled=false;
+ const url=relayStreamUrl(ch.rtsp,seek);let settled=false;
  log('CATCHUP begin channel='+ch.name+' seq='+seq+' seek='+seek+' iosSafari='+isIOSSafari()+' rtspHost='+(()=>{try{return new URL(ch.rtsp).host;}catch(e){return 'unknown';}})());
  let cleanupDeferredVideoEnd=()=>{};
   const failed=reason=>{if(settled||seq!==state.seq)return;cleanupDeferredVideoEnd();state.catchup.seeking=false;updateCatchupSeekbar();log('CATCHUP failed reason='+reason+' bytes='+state.catchup.bytes+' elapsedMs='+(Date.now()-state.catchup.startedAt));videoSnapshot('catchup-failed');settled=true;if(retry<1){setStatus('回看连接中断，正在重试…');setTimeout(()=>{if(seq===state.seq)startCatchupAttempt(ch,startMs,endMs,seek,seq,retry+1);},900);}else finishCatchup('回看不可用：'+reason+'。该频道可能不支持此时段回看，请换时间或返回直播。');};
@@ -1822,10 +1794,10 @@ function startCatchupAttempt(ch,startMs,endMs,seek,seq,retry){
   const onDeferredVideoData=()=>tryResumeDeferredVideoEnd();
   const installDeferredVideoEndHooks=()=>{if(deferredEndHooks)return;deferredEndHooks=true;video.addEventListener('durationchange',onDeferredVideoData);video.addEventListener('canplay',onDeferredVideoData);video.addEventListener('progress',onDeferredVideoData);};
   cleanupDeferredVideoEnd=()=>{if(!deferredEndHooks)return;video.removeEventListener('durationchange',onDeferredVideoData);video.removeEventListener('canplay',onDeferredVideoData);video.removeEventListener('progress',onDeferredVideoData);deferredEndHooks=false;deferredVideoEnd=false;};
-  try{video.pause();video.removeAttribute('src');video.load();video.playbackRate=requestedRate;}catch(e){}updateCatchupSeekbar();
+  try{video.pause();video.removeAttribute('src');video.load();video.playbackRate=1;}catch(e){}updateCatchupSeekbar();
  const safariVideoOnly=isIOSSafari();
   if(safariVideoOnly) { state.avMode='video-catchup'; startSafariCatchupAudio(seq); }
-  createPlayer(ch,url,seq,safariVideoOnly?'video':'av',{rawFetch:true,safariVideoOnly,isLive:false,onVideoPts:(pts,pid)=>{if(seq===state.seq && state.safariCatchupVideoPtsBase==null){state.safariCatchupVideoPtsBase=pts;log('SAFARI_CATCHUP_SYNC: video PTS anchor='+Math.round(pts)+' PID='+pid);flushSafariCatchupAudio(seq);}},onAudioPes:(bytes,pts,pid)=>queueSafariCatchupAudioPes(bytes,pts,pid,seq),onResponse:headers=>{if(seq!==state.seq)return;const effective=Number(headers&&headers.get('X-IPTV-Scale'))===2?2:1;state.catchup.rate=effective;state.safariCatchupAudioRate=effective;try{video.playbackRate=effective;}catch(e){}updateCatchupRateButton();log('CATCHUP_RATE server-confirmed requested='+requestedRate+'x effective='+effective+'x');},onBytes:n=>{if(seq===state.seq){state.catchup.bytes+=n;if(state.catchup.seeking){state.catchup.seeking=false;updateCatchupSeekbar();}if(state.catchup.bytes<=65536||state.catchup.bytes%1048576<n)log('CATCHUP bytes='+state.catchup.bytes);}},onError:e=>failed(e&&e.message||'中继读取失败'),onComplete:()=>complete('loader-complete')});
+  createPlayer(ch,url,seq,safariVideoOnly?'video':'av',{rawFetch:true,safariVideoOnly,isLive:false,onVideoPts:(pts,pid)=>{if(seq===state.seq && state.safariCatchupVideoPtsBase==null){state.safariCatchupVideoPtsBase=pts;log('SAFARI_CATCHUP_SYNC: video PTS anchor='+Math.round(pts)+' PID='+pid);flushSafariCatchupAudio(seq);}},onAudioPes:(bytes,pts,pid)=>queueSafariCatchupAudioPes(bytes,pts,pid,seq),onBytes:n=>{if(seq===state.seq){state.catchup.bytes+=n;if(state.catchup.seeking){state.catchup.seeking=false;updateCatchupSeekbar();}if(state.catchup.bytes<=65536||state.catchup.bytes%1048576<n)log('CATCHUP bytes='+state.catchup.bytes);}},onError:e=>failed(e&&e.message||'中继读取失败'),onComplete:()=>complete('loader-complete')});
   if(safariVideoOnly){
     let lastAt=performance.now(),lastBytes=state.catchup.bytes,lastMedia=Number(video.currentTime)||0;
     state.diagTimer=setInterval(()=>{
@@ -1850,7 +1822,7 @@ function startCatchup(){
  if((ch.source||'multicast')==='multicast'&&a<now-7*86400000){setStatus('组播回看仅支持最近 7×24 小时');return;}
  if(z-a>14400000){setStatus('该节目超过4小时，暂不能整段回看');return;}
  const seek=bjCompactSecond(a)+'-'+bjCompactSecond(z),seq=++state.seq;
- state.catchup.rate=1;
+
  state.catchup.originStartMs=a;state.catchup.seeking=false;state.catchup.dragging=false;
   log('CATCHUP request source='+(ch.source||'multicast')+' channel='+ch.name+' tvgId='+ch.id+' start='+bjInput(a).date+' '+bjInput(a).time+' end='+bjInput(z).date+' '+bjInput(z).time+' durationMs='+(z-a));
  state.liveFallbackTried=true;state.catchup.rtsp=ch.rtsp;
@@ -1892,7 +1864,7 @@ function isIOSSafari(){
 // We keep PAT/PMT/PCR/video packets, rewrite PMT to remove audio ES entries,
 // and drop all other elementary-stream packets. This is intentionally a
 // browser-side custom loader experiment; the normal A/V path is untouched.
-function makeSafariVideoOnlyLoader(onOpenGopBootstrap, onBytes, onAudioPes, onVideoPts, onResponse){
+function makeSafariVideoOnlyLoader(onOpenGopBootstrap, onBytes, onAudioPes, onVideoPts){
   const Base=mpegts.BaseLoader;
   if(!Base) throw new Error('mpegts.BaseLoader unavailable');
   const K=Base;
@@ -3063,7 +3035,7 @@ function makeSafariVideoOnlyLoader(onOpenGopBootstrap, onBytes, onAudioPes, onVi
       if(state.sourceKind==='catchup')state.catchup.transportDiag={state:this._diagFetchState,bytes:0,readerDone:false};
       fetch(url,{headers,signal:this._aborter.signal,cache:'no-store'}).then(async r=>{
         if(!r.ok && r.status!==206) throw new Error('HTTP '+r.status);
-        this._diagFetchState='reading';if(onResponse){try{onResponse(r.headers);}catch(e){log('SAFARI_FETCH onResponse callback error '+(e&&e.message||e));}}if(state.sourceKind==='catchup')state.catchup.transportDiag={state:this._diagFetchState,status:r.status,contentLength:r.headers.get('content-length'),contentRange:r.headers.get('content-range'),bytes:0,readerDone:false};log('SAFARI_FETCH response status='+r.status+' scale='+(r.headers.get('X-IPTV-Scale')||'na')+' redirected='+r.redirected+' contentLength='+(r.headers.get('content-length')||'na')+' contentRange='+(r.headers.get('content-range')||'na'));
+        this._diagFetchState='reading';if(state.sourceKind==='catchup')state.catchup.transportDiag={state:this._diagFetchState,status:r.status,contentLength:r.headers.get('content-length'),contentRange:r.headers.get('content-range'),bytes:0,readerDone:false};log('SAFARI_FETCH response status='+r.status+' redirected='+r.redirected+' contentLength='+(r.headers.get('content-length')||'na')+' contentRange='+(r.headers.get('content-range')||'na'));
         this._status=2;
         if(!r.body) throw new Error('ReadableStream unavailable');
         const reader=r.body.getReader();
@@ -4073,7 +4045,7 @@ function createPlayer(ch, url, seq, mode, extraOpts){
   if(extraOpts.rawFetch && !(mode==='video' && iosSafari && extraOpts.safariVideoOnly)) config.customLoader=makeRelayFetchLoader(extraOpts);
   if(mode==='video' && iosSafari && (!extraOpts.rawFetch || extraOpts.safariVideoOnly)){
 	try{
-      config.customLoader = makeSafariVideoOnlyLoader(extraOpts.onOpenGopBootstrap || null, extraOpts.onBytes || null, extraOpts.onAudioPes || null, extraOpts.onVideoPts || null, extraOpts.onResponse || null);
+      config.customLoader = makeSafariVideoOnlyLoader(extraOpts.onOpenGopBootstrap || null, extraOpts.onBytes || null, extraOpts.onAudioPes || null, extraOpts.onVideoPts || null);
       log('SAFARI_TS_FILTER: custom MPEG-TS video-only loader enabled via Config.customLoader');
       log('SAFARI_AUDIO: video MSE path is audio-free; MPEG audio PES is extracted from the same catch-up TS response');
     }
@@ -4762,7 +4734,6 @@ installPlayerFullscreen();
 $('stopBtn2').onclick=stopPlayback;
 $('liveBtn').onclick=()=>{if(state.current)play(state.current);};
 $('catchupStartBtn').onclick=startCatchup;
-$('catchupRateBtn').onclick=()=>setCatchupRate(Number(state.catchup.rate||1)===2?1:2);
 $('catchupSeekRange').addEventListener('input',e=>{
   state.catchup.dragging=true;
   updateCatchupSeekbar(Number(e.target.value));
