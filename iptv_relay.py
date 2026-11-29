@@ -377,7 +377,14 @@ class Handler(BaseHTTPRequestHandler):
                 (reqid, phase, type(e).__name__, e))
             if not headers_sent:
                 try:
-                    self.send_error(502, "upstream RTSP error")
+                    body = b"upstream RTSP error\\n"
+                    self.send_response(502)
+                    self._cors()
+                    self.send_header("Content-Type", "text/plain; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    self.wfile.write(body)
                 except Exception:
                     pass
         finally:
