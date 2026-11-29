@@ -20,6 +20,15 @@ if ! command -v lua >/dev/null 2>&1; then
 fi
 command -v lua >/dev/null 2>&1 || { echo "ERROR: Lua runtime still unavailable after installing package lua" >&2; exit 1; }
 
+# The standalone proxy needs Python 3 with urllib and TLS support.
+if ! command -v python3 >/dev/null 2>&1 || ! python3 -c "import urllib.request, ssl" >/dev/null 2>&1; then
+  command -v apk >/dev/null 2>&1 || { echo "ERROR: Python 3 with urllib/SSL support is required" >&2; exit 1; }
+  echo "Installing Python 3 proxy dependencies..."
+  apk add python3-light python3-urllib python3-ssl
+fi
+command -v python3 >/dev/null 2>&1 || { echo "ERROR: Python 3 runtime is unavailable" >&2; exit 1; }
+python3 -c "import urllib.request, ssl" >/dev/null 2>&1 || { echo "ERROR: Python 3 urllib/SSL modules are unavailable" >&2; exit 1; }
+
 # Never clobber a live UCI config: rev4.2 overwrote custom M3U URLs.
 if [ ! -f /etc/config/iptvweb ]; then
   cp -f "$FILES/etc/config/iptvweb" /etc/config/iptvweb
@@ -173,5 +182,6 @@ echo
 echo "RC2.5: catch-up uses RTSP playseek with a single relay session; the player supports time-shift seeking."
 echo "      The installer updates /usr/bin/iptv_relay.py and restarts the existing 4023 relay service."
 echo "      Live multicast on port 4022, Safari audio decoding and fullscreen behavior are unchanged."
+echo "      Standalone HTTP proxy: http://192.168.1.1:3001/proxy?url=... (health: /health)."
 echo "      Catch-up uses a single cancellable relay stream and is enabled only when a unicast RTSP address is available; live playback continues to use multicast. mpegts.js 1.8.2 and mpg123-decoder 1.0.3 are installed locally."
 echo "Log out/in to LuCI and hard-refresh the browser (Ctrl+F5) after installing."
