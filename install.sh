@@ -25,7 +25,7 @@ if [ ! -f /etc/config/iptvweb ]; then
   cp -f "$FILES/etc/config/iptvweb" /etc/config/iptvweb
 fi
 
-mkdir -p /etc/uci-defaults /usr/bin /www/iptv /www/cgi-bin /etc/init.d \
+mkdir -p /etc/uci-defaults /usr/bin /usr/sbin /www/iptv /www/cgi-bin /etc/init.d \
   /usr/share/luci/menu.d /usr/share/rpcd/acl.d \
   /www/luci-static/resources/view /www/luci-static/resources/iptvweb /www/luci-static/resources/iptvweb/audio-worklet
 
@@ -48,9 +48,19 @@ cp -f "$FILES/www/cgi-bin/iptvweb-epg" /www/cgi-bin/iptvweb-epg
 cp -f "$FILES/www/cgi-bin/iptvweb-unicast-m3u" /www/cgi-bin/iptvweb-unicast-m3u
 cp -f "$FILES/www/cgi-bin/iptvweb-unicast-epg" /www/cgi-bin/iptvweb-unicast-epg
 cp -f "$FILES/www/cgi-bin/iptvweb-stream" /www/cgi-bin/iptvweb-stream
+# Install the legacy CGI endpoint as the shared, validated proxy core.
+[ -s "$FILES/www/cgi-bin/iptvweb-proxy" ] || { echo "ERROR: iptvweb-proxy core not found" >&2; exit 1; }
+cp -f "$FILES/www/cgi-bin/iptvweb-proxy" /www/cgi-bin/iptvweb-proxy
 cp -f "$FILES/www/cgi-bin/iptvweb-audio" /www/cgi-bin/iptvweb-audio
 cp -f "$FILES/www/cgi-bin/iptvweb-audio-probe" /www/cgi-bin/iptvweb-audio-probe
 cp -f "$FILES/www/cgi-bin/iptvweb-audio-pes" /www/cgi-bin/iptvweb-audio-pes
+
+# Install the standalone HTTP proxy daemon and its procd service.
+[ -s "$FILES/usr/sbin/iptvweb-proxy-server" ] || { echo "ERROR: iptvweb-proxy-server not found" >&2; exit 1; }
+[ -s "$FILES/etc/init.d/iptvweb-proxy" ] || { echo "ERROR: iptvweb-proxy init script not found" >&2; exit 1; }
+cp -f "$FILES/usr/sbin/iptvweb-proxy-server" /usr/sbin/iptvweb-proxy-server
+cp -f "$FILES/etc/init.d/iptvweb-proxy" /etc/init.d/iptvweb-proxy
+chmod 0755 /usr/sbin/iptvweb-proxy-server /etc/init.d/iptvweb-proxy
 cp -f "$FILES/usr/share/luci/menu.d/luci-app-iptvweb.json" /usr/share/luci/menu.d/luci-app-iptvweb.json
 cp -f "$FILES/usr/share/rpcd/acl.d/luci-app-iptvweb.json" /usr/share/rpcd/acl.d/luci-app-iptvweb.json
 cp -f "$FILES/www/luci-static/resources/view/iptvweb.js" /www/luci-static/resources/view/iptvweb.js
@@ -66,6 +76,16 @@ fi
 
 # Refresh LuCI server-side view/module caches so the newly installed unicast settings appear.
 rm -f /tmp/luci-indexcache* /tmp/luci-modulecache* /tmp/luci-* 2>/dev/null || true
+
+# Add proxy defaults without overwriting any existing user settings.
+if command -v uci >/dev/null 2>&1; then
+    uci -q get iptvweb.proxy >/dev/null 2>&1 || uci set iptvweb.proxy='proxy'
+    uci -q get iptvweb.proxy.enabled >/dev/null 2>&1 || uci set iptvweb.proxy.enabled='1'
+    uci -q get iptvweb.proxy.listen_addr >/dev/null 2>&1 || uci set iptvweb.proxy.listen_addr='0.0.0.0'
+    uci -q get iptvweb.proxy.port >/dev/null 2>&1 || uci set iptvweb.proxy.port='3001'
+    uci -q get iptvweb.proxy.max_connections >/dev/null 2>&1 || uci set iptvweb.proxy.max_connections='2'
+    uci -q commit iptvweb || true
+fi
 
 if command -v uci >/dev/null 2>&1; then
     uci -q set uhttpd.main.script_timeout='86400' || true
@@ -124,6 +144,7 @@ else
     fi
 fi
 
+chmod 0755 /www/cgi-bin/iptvweb-proxy
 chmod 0755 /usr/bin/iptvweb-fetch /www/cgi-bin/iptvweb-m3u /www/cgi-bin/iptvweb-epg /www/cgi-bin/iptvweb-unicast-m3u /www/cgi-bin/iptvweb-unicast-epg /www/cgi-bin/iptvweb-stream /www/cgi-bin/iptvweb-audio /www/cgi-bin/iptvweb-audio-probe /www/cgi-bin/iptvweb-audio-pes
 [ -x /www/cgi-bin/iptvweb-stream ] || { echo "ERROR: iptvweb-stream was not installed" >&2; exit 1; }
 [ -x /www/cgi-bin/iptvweb-m3u ] || { echo "ERROR: iptvweb-m3u was not installed" >&2; exit 1; }
@@ -139,9 +160,13 @@ chmod 0755 /usr/bin/iptvweb-fetch /www/cgi-bin/iptvweb-m3u /www/cgi-bin/iptvweb-
 if [ -x /etc/init.d/iptv-relay ]; then
   /etc/init.d/iptv-relay restart 2>/dev/null || /etc/init.d/iptv-relay start 2>/dev/null || true
 fi
+if [ -x /etc/init.d/iptvweb-proxy ]; then
+  /etc/init.d/iptvweb-proxy enable 2>/dev/null || true
+  /etc/init.d/iptvweb-proxy restart 2>/dev/null || /etc/init.d/iptvweb-proxy start 2>/dev/null || true
+fi
 
 echo
-echo "Installed 0.2.2-rc2.5."
+echo "Installed IPTVWeb 0.3.0 (RC2.5 player + standalone proxy)."
 echo "LuCI: Services -> IPTV Web"
 echo "Player: http://192.168.1.1/iptv/"
 echo
