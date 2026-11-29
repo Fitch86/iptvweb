@@ -25,9 +25,20 @@ if [ ! -f /etc/config/iptvweb ]; then
   cp -f "$FILES/etc/config/iptvweb" /etc/config/iptvweb
 fi
 
-mkdir -p /etc/uci-defaults /usr/bin /www/iptv /www/cgi-bin \
+mkdir -p /etc/uci-defaults /usr/bin /www/iptv /www/cgi-bin /etc/init.d \
   /usr/share/luci/menu.d /usr/share/rpcd/acl.d \
   /www/luci-static/resources/view /www/luci-static/resources/iptvweb /www/luci-static/resources/iptvweb/audio-worklet
+
+# The 4023 relay provides the single-session RTSP live/catch-up transport.
+# Install the repository version and its procd init script together.
+[ -s "$BASE/iptv_relay.py" ] || { echo "ERROR: iptv_relay.py not found in repository root" >&2; exit 1; }
+cp -f "$BASE/iptv_relay.py" /usr/bin/iptv_relay.py
+chmod 0755 /usr/bin/iptv_relay.py
+if [ -f "$BASE/iptv-relay.init" ]; then
+  cp -f "$BASE/iptv-relay.init" /etc/init.d/iptv-relay
+  chmod 0755 /etc/init.d/iptv-relay
+  /etc/init.d/iptv-relay enable 2>/dev/null || true
+fi
 
 cp -f "$FILES/usr/bin/iptvweb-fetch" /usr/bin/iptvweb-fetch
 cp -f "$FILES/www/iptv/index.html" /www/iptv/index.html
@@ -125,13 +136,17 @@ chmod 0755 /usr/bin/iptvweb-fetch /www/cgi-bin/iptvweb-m3u /www/cgi-bin/iptvweb-
 
 /etc/init.d/rpcd restart 2>/dev/null || true
 /etc/init.d/uhttpd restart 2>/dev/null || true
+if [ -x /etc/init.d/iptv-relay ]; then
+  /etc/init.d/iptv-relay restart 2>/dev/null || /etc/init.d/iptv-relay start 2>/dev/null || true
+fi
 
 echo
-echo "Installed 0.2.2-rc2.4."
+echo "Installed 0.2.2-rc2.5."
 echo "LuCI: Services -> IPTV Web"
 echo "Player: http://192.168.1.1/iptv/"
 echo
-echo "RC2.4: independent multicast and unicast channel / XMLTV sources; multicast EPG URL and 4023 relay are preserved."
-echo "      Live multicast on port 4022 and the existing catch-up relay on port 4023 are unchanged."
+echo "RC2.5: catch-up uses RTSP playseek with a single relay session; the player supports time-shift seeking."
+echo "      The installer updates /usr/bin/iptv_relay.py and restarts the existing 4023 relay service."
+echo "      Live multicast on port 4022, Safari audio decoding and fullscreen behavior are unchanged."
 echo "      Catch-up uses a single cancellable relay stream and is enabled only when a unicast RTSP address is available; live playback continues to use multicast. mpegts.js 1.8.2 and mpg123-decoder 1.0.3 are installed locally."
 echo "Log out/in to LuCI and hard-refresh the browser (Ctrl+F5) after installing."
