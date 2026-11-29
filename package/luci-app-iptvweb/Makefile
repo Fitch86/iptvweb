@@ -62,6 +62,12 @@ define Package/luci-app-iptvweb/install
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) ./files/etc/uci-defaults/99-iptvweb $(1)/etc/uci-defaults/99-iptvweb
 
+	$(INSTALL_DIR) $(1)/etc/init.d
+	$(INSTALL_BIN) ./files/etc/init.d/iptvweb-proxy $(1)/etc/init.d/iptvweb-proxy
+
+	$(INSTALL_DIR) $(1)/usr/sbin
+	$(INSTALL_BIN) ./files/usr/sbin/iptvweb-proxy-server $(1)/usr/sbin/iptvweb-proxy-server
+
 	$(INSTALL_DIR) $(1)/usr/bin
 	$(INSTALL_BIN) ./files/usr/bin/iptvweb-fetch $(1)/usr/bin/iptvweb-fetch
 
