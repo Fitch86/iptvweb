@@ -185,7 +185,9 @@ class Handler(BaseHTTPRequestHandler):
             final_url = response.geturl()
             core.validate_url(final_url)
             path = urlsplit(final_url).path.lower()
-            is_hls = path.endswith(".m3u8") or "mpegurl" in content_type.lower()
+            is_hls = path.endswith(".m3u8") or (
+                not path.endswith(".m3u") and "mpegurl" in content_type.lower()
+            )
             is_m3u = path.endswith(".m3u") or (
                 "mpegurl" in content_type.lower() and not is_hls
             )
