@@ -149,7 +149,7 @@ def _read_resp(s):
     return text, body
 
 def pump(s, sess, final_url, write, stop_ev, log=lambda *a: None, idle_timeout=25, reqid="-"):
-    """SETUP(交错0-1) -> PLAY -> 剥RTP -> TS重对齐 -> write(bytes)"""
+    """SETUP(交错0-1) -> PLAY -> 剥RTP头 -> TS转发。"""
     global CSEQ
     log("[%s] SETUP begin target=%s session_present=%s" %
         (reqid, _safe_rtsp_target(final_url), "yes" if sess else "no"))
@@ -290,23 +290,36 @@ class Handler(BaseHTTPRequestHandler):
         seek = (q.get("seek") or [None])[0]
         if not url.startswith("rtsp://"):
             self.send_error(400, "need url"); return
-        self.send_response(200)
-        self._cors()
-        self.send_header("Content-Type", "video/mp2t")
-        self.send_header("Cache-Control", "no-cache")
-        self.send_header("Connection", "close")
-        self.end_headers()
         reqid = _new_request_id()
         log = lambda *a: print(*a, flush=True)
         log("[%s] HTTP_GET begin seek_present=%s target=%s" %
             (reqid, "yes" if seek else "no", _safe_rtsp_target(url)))
         phase = "RTSP_CONNECT"
         stop = threading.Event()
+        headers_sent = False
+        s = None
+
+        def begin_response():
+            nonlocal headers_sent
+            if headers_sent:
+                return
+            self.send_response(200)
+            self._cors()
+            self.send_header("Content-Type", "video/mp2t")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.flush()
+            headers_sent = True
+            log("[%s] HTTP_RESPONSE sent" % reqid)
+
         def write_raw(b):
+            if not headers_sent:
+                begin_response()
             self.wfile.write(b)
             self.wfile.flush()
+
         try:
-            self.wfile.flush()  # 立即把响应头推给客户端
             s, sess, final = rtsp_connect(url, seek, log=log, reqid=reqid)
             phase = "PUMP_SETUP_PLAY_MEDIA"
             pump(s, sess, final, write_raw, stop, log=log, reqid=reqid)
@@ -316,6 +329,24 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             log("[%s] STREAM_ERROR phase=%s type=%s error=%s" %
                 (reqid, phase, type(e).__name__, e))
+            if not headers_sent:
+                try:
+                    body = b"upstream RTSP error\n"
+                    self.send_response(502)
+                    self._cors()
+                    self.send_header("Content-Type", "text/plain; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    self.wfile.write(body)
+                except Exception:
+                    pass
+        finally:
+            if s is not None:
+                try:
+                    s.close()
+                except Exception:
+                    pass
         # Connection: close 收尾, 无需结束块
         try:
             self.wfile.flush()
