@@ -4,6 +4,7 @@
 import importlib.machinery
 import importlib.util
 import json
+import ipaddress
 import os
 import signal
 import subprocess
@@ -24,6 +25,14 @@ MAX_ACTIVE = 2
 ACTIVE = threading.BoundedSemaphore(MAX_ACTIVE)
 MAX_PLAYLIST = core.MAX_PLAYLIST
 CHUNK = core.CHUNK
+
+
+def client_is_lan_address(raw):
+    try:
+        ip = ipaddress.ip_address(raw)
+        return ip.is_private or ip.is_loopback
+    except ValueError:
+        return False
 
 
 def uci_value(option, default):
@@ -74,6 +83,10 @@ class Handler(BaseHTTPRequestHandler):
         # Keep continuous TS playback from flooding the system log.
         return
 
+    def send_response(self, code, message=None):
+        self._response_started = True
+        super().send_response(code, message)
+
     def send_simple(self, status, message, content_type="text/plain; charset=utf-8"):
         body = (message + "\n").encode("utf-8")
         self.send_response(status)
@@ -93,7 +106,7 @@ class Handler(BaseHTTPRequestHandler):
         super().end_headers()
 
     def do_OPTIONS(self):
-        if not core.client_is_lan_address(self.client_address[0]):
+        if not client_is_lan_address(self.client_address[0]):
             self.send_simple(403, "LAN clients only")
             return
         self.send_response(204)
@@ -144,6 +157,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         response = None
+        self._response_started = False
         try:
             headers = {"User-Agent": user_agent, "Accept": "*/*"}
             range_value = self.headers.get("Range", "")
@@ -215,14 +229,17 @@ class Handler(BaseHTTPRequestHandler):
             pass
         except Exception as exc:
             # Do not attempt a second response after streaming headers have started.
-            if not self.wfile.closed:
+            if not self._response_started:
                 try:
                     self.send_simple(502, "Upstream request failed: " + str(exc)[:200])
                 except Exception:
                     pass
         finally:
             if response is not None:
-                response.close()
+                try:
+                    response.close()
+                except Exception:
+                    pass
             ACTIVE.release()
 
 
