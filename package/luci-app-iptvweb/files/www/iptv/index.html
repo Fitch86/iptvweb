@@ -1573,10 +1573,15 @@ function installGestureHooks(){
   // Use the page's click handler there; retain native controls on other browsers.
   // Keep native controls available on desktop Chrome (fullscreen/volume/seek).
   v.controls=true;
-  // Let native controls work, but take ownership of clicks on the video surface.
-  // Chrome's built-in video click action can run after pointerup and undo our toggle
-  // (observed pause -> play about 300 ms later). Handle only click in capture phase
-  // and cancel the browser default for the picture area.
+  // iOS Safari must own its native video controls and their auto-hide lifecycle.
+  // The custom capture-phase click handler below is only needed for desktop Chrome;
+  // intercepting the video surface on iOS can leave the native overlay visible.
+  if(isIOSSafari()){
+    log('VIDEO controls: native iOS Safari handling; custom surface click handler skipped');
+    return;
+  }
+  // Desktop Chrome's built-in video click action can race a custom toggle.
+  // Handle only clicks on the picture area and cancel the browser default there.
   v.addEventListener('click',event=>{
     if(event.target!==v) return;
     if(v.controls && Number.isFinite(event.offsetY) && event.offsetY > v.clientHeight-44) return;
