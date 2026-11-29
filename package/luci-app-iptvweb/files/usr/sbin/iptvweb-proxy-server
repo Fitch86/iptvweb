@@ -211,6 +211,9 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(rewritten)
                 return
 
+            if "Content-Length" not in extra:
+                # Unknown-length live streams are delimited by closing this HTTP connection.
+                self.close_connection = True
             self.send_response(code)
             self.send_header("Content-Type", content_type or "application/octet-stream")
             for name, value in extra.items():
