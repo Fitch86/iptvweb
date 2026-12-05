@@ -79,8 +79,9 @@ behavior, so existing tests and clients do not need to change.
 
 - Requests are accepted only from private or loopback client addresses.
 - Upstream schemes are restricted to HTTP and HTTPS.
-- URL credentials, localhost names, private, loopback, link-local, multicast,
-  reserved and unspecified destination addresses are rejected.
+- URL credentials, localhost names, and private, loopback, link-local, multicast,
+  reserved and unspecified destinations are rejected, except for the narrow
+  local 4022/4023 HTTP stream allowlist described below.
 - DNS answers are validated and the selected public IP is pinned for the
   outbound connection; redirects are revalidated and pinned independently.
 - System TLS certificate and hostname verification remain enabled.
@@ -136,7 +137,7 @@ After installing the package on the router:
    actual 4023 `/stream` URL; confirm TS bytes are returned through port 3001.
 8. Try unrelated private upstream addresses, unapproved ports/paths, and a
    non-LAN client; all must be denied.
-8. Open two streams, then a third; the third should receive HTTP 503 until a
+9. Open two streams, then a third; the third should receive HTTP 503 until a
    slot becomes free.
 
 These are test instructions, not claims that the package has already been
