@@ -88,9 +88,28 @@ behavior, so existing tests and clients do not need to change.
   headers are not forwarded.
 - At most two upstream proxy streams run concurrently by default.
 
-This intentionally blocks private/LAN upstreams, including some ISP IPTV
-endpoints. A narrowly scoped allowlist can be designed later if private
-upstream support is required; do not disable destination validation globally.
+### Local IPTVWeb stream upstreams
+
+A narrow exception is enabled for this router's own HTTP stream endpoints:
+
+- `http://<router-LAN-IP>:4022/udp/<multicast-address>:<port>` — udpxy multicast-to-HTTP transport.
+- `http://<router-LAN-IP>:4023/stream?url=<encoded-rtsp-url>` — the existing IPTVWeb RTSP relay.
+
+The configured LAN address is read from `network.lan.ipaddr`. The proxy
+canonicalizes an accepted local URL to `127.0.0.1` and pins that loopback
+destination. Only HTTP, ports 4022/4023, and the respective `/udp/` or `/stream`
+paths are accepted. Other private addresses, ports, and paths remain blocked.
+The RTSP URL inside the 4023 query is passed to the existing relay; this proxy
+does not implement RTSP or UDP itself and does not change either stream service.
+
+The TVCors-compatible `/api/proxy/m3u` response intentionally preserves the
+source M3U text. The IPTV client must request channel playback through
+`/api/proxy/segment?url=<encoded-channel-url>` for these local streams;
+the proxy then fetches 4022/4023 internally. This keeps the TVCors M3U contract
+unchanged while routing media bytes through port 3001.
+
+All other private/LAN upstream destinations remain blocked. Do not disable
+destination validation globally.
 
 ## Runtime dependencies
 
@@ -113,8 +132,10 @@ After installing the package on the router:
 5. Send OPTIONS to each API route and verify HTTP 204 and CORS headers.
 6. Test a public redirect, then a redirect to a private IP; the latter must be
    rejected.
-7. Try loopback/private upstream destinations and a non-LAN client; both must
-   be denied.
+7. Verify `/api/proxy/segment` with an actual 4022 `/udp/` URL and an
+   actual 4023 `/stream` URL; confirm TS bytes are returned through port 3001.
+8. Try unrelated private upstream addresses, unapproved ports/paths, and a
+   non-LAN client; all must be denied.
 8. Open two streams, then a third; the third should receive HTTP 503 until a
    slot becomes free.
 
