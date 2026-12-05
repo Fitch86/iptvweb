@@ -68,8 +68,61 @@ def load_config():
     return address, port, max(1, min(limit, 8))
 
 
-def upstream(target, ua, method, range_value=""):
+def local_upstream_url(target):
+    """Allow only this router's udpxy/RTSP HTTP endpoints, never arbitrary LAN hosts."""
+    parsed = urlsplit(target)
+    if parsed.scheme.lower() != "http" or not parsed.hostname:
+        return None
+    if parsed.username is not None or parsed.password is not None or parsed.fragment:
+        raise ValueError("Invalid local upstream URL")
+    try:
+        port = parsed.port
+    except ValueError:
+        raise ValueError("Invalid local upstream port")
+    if port not in (4022, 4023):
+        return None
+
+    host = parsed.hostname.rstrip(".").lower()
+    allowed_hosts = {"127.0.0.1"}
+    try:
+        lan_ip = subprocess.run(
+            ["/sbin/uci", "-q", "get", "network.lan.ipaddr"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, timeout=2, check=False,
+        )
+        configured = lan_ip.stdout.strip()
+        if lan_ip.returncode == 0:
+            ipaddress.ip_address(configured)
+            allowed_hosts.add(configured)
+    except Exception:
+        pass
+    if host not in allowed_hosts:
+        return None
+
+    path = parsed.path or "/"
+    if port == 4022 and not path.startswith("/udp/"):
+        raise ValueError("Only udpxy /udp/ paths are allowed on port 4022")
+    if port == 4023 and path != "/stream":
+        raise ValueError("Only the RTSP relay /stream path is allowed on port 4023")
+
+    # Pin the loopback destination and canonicalize the URL so traffic never
+    # leaves the router's local network interface.
+    core._PINNED[("127.0.0.1", port)] = "127.0.0.1"
+    return "http://127.0.0.1:%d%s" % (port, path) + (
+        ("?" + parsed.query) if parsed.query else ""
+    )
+
+
+def validate_upstream_url(target):
+    local_target = local_upstream_url(target)
+    if local_target is not None:
+        return local_target
     core.validate_url(target)
+    return target
+
+
+def upstream(target, ua, method, range_value=""):
+    target = validate_upstream_url(target)
     if len(ua) > 256 or any(ord(c) < 32 or ord(c) == 127 for c in ua):
         raise ValueError("Invalid User-Agent")
     headers = {"User-Agent": ua, "Accept": "*/*"}
@@ -85,7 +138,11 @@ def upstream(target, ua, method, range_value=""):
     )
     response = opener.open(request, timeout=core.TIMEOUT)
     final_url = response.geturl()
-    core.validate_url(final_url)
+    local_final = local_upstream_url(final_url)
+    if local_final is None:
+        core.validate_url(final_url)
+    else:
+        final_url = local_final
     return response, final_url
 
 
@@ -233,7 +290,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_simple(400, "Invalid User-Agent")
             return
         try:
-            core.validate_url(target)
+            validate_upstream_url(target)
         except ValueError as exc:
             self.send_simple(400, str(exc))
             return
