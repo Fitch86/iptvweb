@@ -90,10 +90,12 @@ def local_upstream_url(target):
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             text=True, timeout=2, check=False,
         )
-        configured = lan_ip.stdout.strip()
+        # OpenWrt interface addresses are commonly returned with a CIDR
+        # suffix (for example, 192.168.1.1/24). Match the host address only.
+        configured = lan_ip.stdout.strip().split("/", 1)[0]
         if lan_ip.returncode == 0:
-            ipaddress.ip_address(configured)
-            allowed_hosts.add(configured)
+            configured_ip = str(ipaddress.ip_address(configured))
+            allowed_hosts.add(configured_ip)
     except Exception:
         pass
     if host not in allowed_hosts:
